@@ -275,6 +275,34 @@ def desfazer_fantasmas_repassados(ag, avisar=print):
         avisar(f"🧹 Conserto: US$ {total:.2f} de dinheiro de mentira saíram da agência (moedas recriadas por um PC desatualizado).")
 
 
+def corrigir_aportes_gerais(ag, avisar=print):
+    """Complemento do conserto acima: o total colocado na agência (aportes_ceo) também tinha ganhado os US$ de mentira,
+    e o gráfico guardou esse total errado desde então. Acerta o total e o gráfico (uma vez só)."""
+    if not getattr(ag, "fantasmas_desfeitos", False) or getattr(ag, "aportes_gerais_ok", False):
+        return
+    times = [tm for tm in ag.times if not tm.get("especial") and not tm.get("membros")]
+    if len(times) != len(ag.times):
+        ag.aportes_gerais_ok = True
+        return
+    certo = sum(tm.get("aportes") or 0.0 for tm in times)
+    errado = ag.aportes_ceo
+    ev = getattr(ag, "eventos", None) or []
+    t_conserto = next((e.get("t") for e in ev if str(e.get("texto") or "").startswith("Conserto:")), None)
+    if errado - certo > 0.01 and t_conserto:
+        extra_time = (errado - certo) / len(times)
+        ag.aportes_ceo = certo
+        # gráfico: os pontos do período do engano (valores inflados) saem; os de depois ficam com o total certo
+        ag.curva = [[c[0], c[1], certo] if abs(c[2] - errado) < 0.01 else c for c in ag.curva
+                    if not (abs(c[2] - errado) < 0.01 and c[0] < t_conserto)]
+        for tm in times:
+            ruim = (tm.get("aportes") or 0.0) + extra_time
+            tm["curva"] = [[c[0], c[1], tm["aportes"]] + list(c[3:]) if len(c) > 2 and abs(c[2] - ruim) < 0.01 else c
+                           for c in tm.get("curva") or []
+                           if not (len(c) > 2 and abs(c[2] - ruim) < 0.01 and c[0] < t_conserto)]
+        avisar(f"🧹 Conserto: total colocado na agência voltou pra US$ {certo:.2f} (estava US$ {errado:.2f}).")
+    ag.aportes_gerais_ok = True
+
+
 def remover_moedas_fora(ag, cfg, avisar=print):
     """Moedas que SAÍRAM do config com a temporada rodando: fecha as posições a mercado (no preço de agora), e o dinheiro
     de cada trader que sai vai pros colegas do MESMO time (o dinheiro do time não muda: porcentagem e ranking seguem iguais)."""
@@ -507,6 +535,7 @@ def cmd_simular(args):
         ag.nova_temporada(escolher_times(cfg, esc), agora)
     aplicar_times_fixos(ag, cfg)
     desfazer_fantasmas_repassados(ag)
+    corrigir_aportes_gerais(ag)
     try:   # qual versão do programa este PC está rodando (pra conferir de longe se o atualizar funcionou)
         ag.versao_codigo = subprocess.run(["git", "log", "-1", "--format=%h %cd", "--date=format:%d/%m %H:%M"], cwd=str(AQUI),
                                           capture_output=True, text=True, timeout=10).stdout.strip() or None
