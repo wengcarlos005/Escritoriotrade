@@ -358,7 +358,7 @@ def remover_moedas_fora(ag, cfg, avisar=print):
     ag.traders = [x for x in ag.traders if x not in saem]
     nomes = ", ".join(sorted({moeda(tr.par) for tr in saem}))
     ag.evento(agora, None, "📤", f"{nomes} saíram da agência: {len(saem)} traders encerrados ({'; '.join(linhas) or 'sem posição aberta'}). "
-                                 f"Resultado deles: US$ {total:+.2f}. O dinheiro foi pros colegas de BTC/ETH/SOL do mesmo time.")
+                                 f"Resultado deles: US$ {total:+.2f}. O dinheiro foi pros colegas do mesmo time.")
     avisar(f"📤 {nomes} retiradas: {len(saem)} traders encerrados, posições fechadas a mercado (resultado US$ {total:+.2f}); "
            "o caixa foi repassado aos colegas do mesmo time.")
 
@@ -373,9 +373,11 @@ def adicionar_moedas_novas(ag, cfg, avisar=print):
     moedas = [m for m in cfg["liga"]["moedas"][:por_time] if m not in (getattr(ag, "moedas_retiradas", None) or [])]
     faltam = [(tm, par) for tm in ag.disputando() for par in moedas
               if not tm.get("membros") and not any(tr.time == tm["id"] and tr.par == par for tr in ag.traders)]
-    if not faltam or not nv.get("capital_usd"):
+    if not faltam or not (nv.get("capital_usd") or nv.get("redistribuir")):
         return
     t0 = int(time.time() * 1000)
+    if nv.get("redistribuir"):
+        return _moedas_novas_redistribuindo(ag, cfg, nv, faltam, t0, avisar)
     if nv.get("desde"):
         t0 = min(t0, (calendar.timegm(time.strptime(nv["desde"], "%Y-%m-%d %H:%M")) + 3 * 3600) * 1000)   # Brasília → UTC
     t0 = max(t0, ag.temporada.get("inicio", t0))
@@ -408,6 +410,78 @@ def adicionar_moedas_novas(ag, cfg, avisar=print):
                               f"(US$ {nv['capital_usd']:,.0f} a mais na agência, US$ {cap:,.2f} pra cada), com as mesmas regras dos times")
     avisar(f"🆕 {len(faltam)} traders novos ({', '.join(sorted({moeda(p) for _, p in faltam}))}) desde {hhmm(t0)}: "
            f"US$ {cap:,.2f} cada. As velas desde então vão ser recuperadas agora.")
+
+
+def _moedas_novas_redistribuindo(ag, cfg, nv, faltam, t0, avisar):
+    """Moedas novas SEM dinheiro novo: o dinheiro de cada time é redividido igualmente entre todas as moedas dele
+    (quem já estava cede uma parte do caixa pros colegas novos). O total do time, os aportes, a porcentagem e o
+    ranking não mudam. Com `esperar_sinal_novo`, os novos começam sem posição e só entram num sinal NOVO
+    (não pegam o meio de uma venda que já estava rolando)."""
+    itv = cfg.get("modo", {}).get("intervalo_forcado")
+    novos, linhas = {}, []
+    for tid in dict.fromkeys(tm["id"] for tm, _ in faltam):
+        pares = [par for tm, par in faltam if tm["id"] == tid]
+        tm = ag.time(tid)
+        antigos = [tr for tr in ag.traders if tr.time == tid and not getattr(tr, "demitido", False)]
+        if not antigos:
+            continue
+        fatia = len(pares) / (len(antigos) + len(pares))
+        cedido = 0.0
+        for tr in antigos:
+            livre = tr.caixa - (1.1 * tr.posicao.get("margem", 0.0) if tr.posicao else 0.0)
+            pat = tr.patrimonio()
+            g = max(0.0, min(pat * fatia, livre))
+            f = 1 - g / pat if pat > 0 else 1.0   # a % de cada um continua igual (o lucro em US$ encolhe junto)
+            tr.caixa -= g
+            tr.capital_recebido = getattr(tr, "capital_recebido", 0.0) * f
+            tr.capital_inicial = (getattr(tr, "capital_inicial", 0.0) or 0.0) * f
+            cedido += g
+        cada = cedido / len(pares)
+        for par in pares:
+            tr = Trader(ag.novo_nome() if cfg["liga"].get("nomes_traders") else moeda(par), cfg["liga"].get("emoji_trader", "🤖"),
+                        par, 0.0, "trader", t0, tid, tm["estrategia"], dict(tm["params"]))
+            tr.caixa = tr.capital_inicial = tr.capital_recebido = cada
+            if itv:
+                tr.intervalo_fixo = itv
+            tr.alavancagem = tm.get("alavancagem", 1)
+            if nv.get("esperar_sinal_novo"):
+                tr.sincronizado = True    # não entra no movimento que já estava rolando
+            ag.traders.append(tr)
+            novos.setdefault(tr.chave, []).append(tr)
+        linhas.append(f"{tm.get('nome', tid)}: US$ {cedido:,.2f}")
+    if not novos:
+        return
+    for chave, trs in novos.items():
+        par, it = chave.split("@")
+        passo = mercado.INTERVALOS_MS[it]
+        for v in mercado.velas_desde(par, it, t0 - 1400 * passo):
+            if v["t"] + passo <= t0:
+                ag.aquecer(chave, v)
+        if ag._buf.get(chave, {}).get("c"):
+            ag.ultimo_preco[par] = ag._buf[chave]["c"][-1]
+            for tr in trs:
+                tr.ultimo_preco = ag.ultimo_preco[par]
+    for chave in novos:      # aquece a "sombra" de todos (a alavancagem olha a carteira inteira)
+        ag.sincronizar(chave, t0)
+    if ag.futuros():         # já mostra o que falta pro próximo sinal (sem esperar a próxima vela)
+        from motor import POR_ID, espelho
+        for chave, trs in novos.items():
+            v = ag._buf.get(chave)
+            if not v or len(v["c"]) < 60:
+                continue
+            for tr in trs:
+                try:
+                    est = POR_ID[tr.estrategia]
+                    ve = espelho(v)
+                    tr.gatilho_fut(est, est.calcular(v, tr.params), v, est.calcular(ve, tr.params), ve, len(v["c"]) - 1)
+                except Exception:
+                    pass
+    nomes = ", ".join(sorted({moeda(p) for _, p in faltam}))
+    espera = " Eles começam sem posição e só entram no próximo sinal novo." if nv.get("esperar_sinal_novo") else ""
+    ag.evento(t0, None, "🆕", f"{nomes} entraram na agência: {len(faltam)} traders novos, sem dinheiro novo — cada time "
+                              f"redividiu o próprio dinheiro igualmente entre as moedas ({'; '.join(linhas)}).{espera}")
+    avisar(f"🆕 {nomes}: {len(faltam)} traders novos. O dinheiro de cada time foi redividido entre as moedas "
+           f"(o total da agência não mudou).{espera}")
 
 
 def custo_ida_e_volta(cfg):

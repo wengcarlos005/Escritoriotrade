@@ -317,12 +317,19 @@ class Operacao:
                     self._parar("arquivo PARAR_REAL")
                 self.estado["status"] = "parado"
                 return
-            if not self.estado.get("preparado") and self.c["modo"] in ("testnet", "real"):
-                self.cli.sincronizar_relogio()
-                self.cli.modo_unico()
-                for par in {tr.par for tr in ag.traders}:
+            if self.c["modo"] in ("testnet", "real"):
+                feitas = set(self.estado.get("moedas_preparadas") or [])
+                if not self.estado.get("preparado"):
+                    self.cli.sincronizar_relogio()
+                    self.cli.modo_unico()
+                    feitas = set()
+                elif not feitas:   # versão antiga preparou só as moedas que existiam na época (não sabemos quais)
+                    feitas = {"BTCUSDT", "ETHUSDT", "SOLUSDT"}
+                for par in sorted({tr.par for tr in ag.traders} - feitas):   # moeda nova também é preparada
                     self.cli.preparar_moeda(par, self.c["alavancagem_binance"])
+                    feitas.add(par)
                 self.estado["preparado"] = True
+                self.estado["moedas_preparadas"] = sorted(feitas)
             for par in {tr.par for tr in ag.traders}:
                 if par not in self._precos:
                     self._precos[par] = self.cli.preco(par)

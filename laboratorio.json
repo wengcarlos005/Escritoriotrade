@@ -135,6 +135,21 @@
    "titulo": "Termômetro \"Realizar?\" (0–100%) para posições abertas",
    "status": "em uso",
    "resultado": "Regressão logística com 6 sinais (tempo na operação, folga das médias, força do momentum, lucro em aberto, preço esticado da média 20, BTC a favor em 30 dias). Treino 2021–23 (8.464 casos), teste 2024–26 (8.007, nunca vistos): AUC 0,59. Nota abaixo de 45%: o resto da operação perdeu ~44% das vezes; acima de 65%: ~65%. Mas segurar rendeu em média +3,0% a +3,9% em todas as faixas, então a agência NÃO fecha pela nota: é só um alerta no escritório."
+  },
+  {
+   "titulo": "3 moedas novas: BNB, DOGE e AVAX (as 120 combinações de 3 entre 10 candidatas)",
+   "status": "em uso",
+   "resultado": "Os 4 times com saída por tempo (40 dias), carteira de risco igual. BTC/ETH/SOL: treino 2021–23 Sharpe 1,56 (126%/ano, queda −39%); teste 2024–26 Sharpe 1,69 (162%/ano, queda −44%). Com BNB+DOGE+AVAX: treino 1,85 (202%/ano, −43%); teste 1,75 (176%/ano, −38%) — o trio mais estável entre treino e teste. Só 30 de 120 trios melhoravam o teste: escolher moeda é fácil de errar. Entram sem dinheiro novo (cada time redivide o próprio dinheiro) e sem posição: só operam num sinal NOVO."
+  },
+  {
+   "titulo": "Time caçador de capitulação (compra depois de queda de 50% do topo de 180 dias + 25% em 30 dias, quando o preço fecha acima da média de 20 dias; segura 90 dias, stop de 20%)",
+   "status": "reprovado",
+   "resultado": "Sozinho: treino +19%/ano (Sharpe 1,08), teste só +7%/ano (Sharpe 0,55). Junto da agência (10% a 30% do dinheiro) o Sharpe ficou igual (1,75 → 1,75–1,76 no teste) e o lucro caiu (176% → 118–156%/ano): só diluiu. Em dez/2022 ele comprou SOL e levou stop (−20%), e acertou depois (jan/2023, +50%). As tendências já viram LONG sozinhas quando o mercado vira."
+  },
+  {
+   "titulo": "Parar de abrir SHORT quando a moeda já caiu muito (40%, 50% ou 60% do topo de 180 dias)",
+   "status": "reprovado",
+   "resultado": "No teste quase não mudou (Sharpe 1,75 → 1,51 a 1,80), mas no treino (2022) piorou muito: queda máxima −43% → −55% a −71%. Em 2022 os shorts depois de −50% (LUNA, FTX) foram os que mais renderam. Os times continuam vendendo e comprando."
   }
  ]
 }
